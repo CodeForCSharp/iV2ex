@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Linq;
+using System.Threading.Tasks;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using iV2EX.GetData;
@@ -46,46 +47,49 @@ namespace iV2EX.Views
             NotifyData.LoadDataTask = async count =>
             {
                 var html = await ApiClient.GetNotifications(NotifyData.CurrentPage);
-                var dom = new HtmlParser().ParseDocument(html);
-                var pages = ParseNotificationPages(dom);
-                var notifications = dom.QuerySelectorAll("#notifications > div.cell")
-                    .Where(node => !string.IsNullOrEmpty(node.Id) && node.Id.StartsWith("n_")).Select(
-                        node =>
-                        {
-                            var topicLink = node.QuerySelector("a.topic-link");
-                            var topicHref = topicLink?.GetAttribute("href") ?? "";
-                            var linkPieces = topicHref.Split(new[] { '/', '#' }, StringSplitOptions.RemoveEmptyEntries);
-                            var topicId = linkPieces.Length > 1 && int.TryParse(linkPieces[1], out var parsedId)
-                                ? parsedId
-                                : 0;
-                            var replyFloor = 0;
-                            if (linkPieces.Length > 2)
-                                int.TryParse(linkPieces[2].Replace("reply", ""), out replyFloor);
-                            var avatar = node.QuerySelector("img.avatar");
-                            return new NotificationModel
-                            {
-                                Topic = new TopicModel
-                                {
-                                    Id = topicId,
-                                    Title = topicLink?.TextContent
-                                },
-                                Member = new MemberModel
-                                {
-                                    Username = avatar?.GetAttribute("alt"),
-                                    Image = avatar?.GetAttribute("src")
-                                },
-                                Id = int.TryParse(node.Id.AsSpan(2), out var notificationId) ? notificationId : 0,
-                                Title = node.QuerySelector("span.gray")?.TextContent?.Trim(),
-                                ReplyDate = node.QuerySelector("span.snow")?.TextContent?.Trim(),
-                                Content = node.QuerySelector("div.payload")?.TextContent?.Trim(),
-                                ReplyFloor = replyFloor
-                            };
-                        });
-                return new PagesBaseModel<NotificationModel>
+                return await Task.Run(() =>
                 {
-                    Pages = pages,
-                    Entity = notifications
-                };
+                    var dom = new HtmlParser().ParseDocument(html);
+                    var pages = ParseNotificationPages(dom);
+                    var notifications = dom.QuerySelectorAll("#notifications > div.cell")
+                        .Where(node => !string.IsNullOrEmpty(node.Id) && node.Id.StartsWith("n_")).Select(
+                            node =>
+                            {
+                                var topicLink = node.QuerySelector("a.topic-link");
+                                var topicHref = topicLink?.GetAttribute("href") ?? "";
+                                var linkPieces = topicHref.Split(new[] { '/', '#' }, StringSplitOptions.RemoveEmptyEntries);
+                                var topicId = linkPieces.Length > 1 && int.TryParse(linkPieces[1], out var parsedId)
+                                    ? parsedId
+                                    : 0;
+                                var replyFloor = 0;
+                                if (linkPieces.Length > 2)
+                                    int.TryParse(linkPieces[2].Replace("reply", ""), out replyFloor);
+                                var avatar = node.QuerySelector("img.avatar");
+                                return new NotificationModel
+                                {
+                                    Topic = new TopicModel
+                                    {
+                                        Id = topicId,
+                                        Title = topicLink?.TextContent
+                                    },
+                                    Member = new MemberModel
+                                    {
+                                        Username = avatar?.GetAttribute("alt"),
+                                        Image = avatar?.GetAttribute("src")
+                                    },
+                                    Id = int.TryParse(node.Id.AsSpan(2), out var notificationId) ? notificationId : 0,
+                                    Title = node.QuerySelector("span.gray")?.TextContent?.Trim(),
+                                    ReplyDate = node.QuerySelector("span.snow")?.TextContent?.Trim(),
+                                    Content = node.QuerySelector("div.payload")?.TextContent?.Trim(),
+                                    ReplyFloor = replyFloor
+                                };
+                            }).ToList();
+                    return new PagesBaseModel<NotificationModel>
+                    {
+                        Pages = pages,
+                        Entity = notifications
+                    };
+                });
             };
         }
 

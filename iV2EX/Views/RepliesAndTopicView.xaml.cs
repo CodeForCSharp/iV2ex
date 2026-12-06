@@ -5,6 +5,7 @@ using System.Linq;
 using System.Net.Http;
 using System.Runtime.CompilerServices;
 using System.Text.RegularExpressions;
+using System.Threading.Tasks;
 using Windows.ApplicationModel.DataTransfer;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
@@ -98,79 +99,108 @@ namespace iV2EX.Views
 
             Replies.LoadDataTask = async count =>
             {
-                var html = await ApiClient.GetRepliesAndTopicContent(_id, Replies.CurrentPage);
-                var main = new HtmlParser().ParseDocument(html).GetElementById("Main");
-                if (Replies.MaxPage == 0)
+                var topicId = _id;
+                var needTopicHeader = Replies.MaxPage == 0;
+                var existingLzUsername = Topic.Member?.Username;
+                var existingRepliesCount = Topic.Replies;
+                var html = await ApiClient.GetRepliesAndTopicContent(topicId, Replies.CurrentPage);
+
+                var parsed = await Task.Run(() =>
                 {
-                    try
+                    var main = new HtmlParser().ParseDocument(html).GetElementById("Main");
+                    TopicModel parsedTopic = null;
+                    var headerFailed = false;
+
+                    if (needTopicHeader)
                     {
-                        var match = Regex.Match(html, "([0-9]{1,}) 条回复");
-                        var replyString = match.Success ? match.Groups[1].Value : "0";
-                        var maxReply = int.Parse(replyString);
-                        var node = main.QuerySelector("div.header");
-                        var nodeLink = node.QuerySelector("a[href^='/go/']");
-                        var isCollected = !main.TextContent.Contains("加入收藏");
-                        var topic = new TopicModel
+                        try
                         {
-                            Id = _id,
-                            Member = new MemberModel
+                            var match = Regex.Match(html, "([0-9]{1,}) 条回复");
+                            var replyString = match.Success ? match.Groups[1].Value : "0";
+                            var maxReply = int.Parse(replyString);
+                            var node = main.QuerySelector("div.header");
+                            var nodeLink = node.QuerySelector("a[href^='/go/']");
+                            var isCollected = !main.TextContent.Contains("加入收藏");
+                            parsedTopic = new TopicModel
                             {
-                                Image = node.QuerySelector("img").GetAttribute("src"),
-                                Username = node.QuerySelector("a").GetAttribute("href").Split('/')[2]
-                            },
-                            Title = node.QuerySelector("h1").TextContent,
-                            Url = $"https://www.v2ex.com/t/{_id}",
-                            Postscript = main.QuerySelectorAll("div.subtle").Select(subtle => new TopicModel
-                            {
-                                Content = subtle.QuerySelector("div.topic_content").InnerHtml,
-                                LastReply = subtle.QuerySelector("span.fade").TextContent
-                            }).ToList(),
-                            IsCollected = isCollected,
-                            Collect = isCollected ? "已收藏" : "收藏",
-                            Content = main.QuerySelector("div.topic_content")?.InnerHtml?.Trim(),
-                            Replies = maxReply,
-                            CreateDate = node.QuerySelector("small.gray span").TextContent.Trim(),
-                            NodeName = nodeLink?.TextContent?.Trim(),
-                            NodeSlug = nodeLink?.GetAttribute("href")?.Replace("/go/", "").Trim('/')
-                        };
-                        Topic = topic;
-                        _ = BrowseHistoryStore.AddAsync(topic);
+                                Id = topicId,
+                                Member = new MemberModel
+                                {
+                                    Image = node.QuerySelector("img").GetAttribute("src"),
+                                    Username = node.QuerySelector("a").GetAttribute("href").Split('/')[2]
+                                },
+                                Title = node.QuerySelector("h1").TextContent,
+                                Url = $"https://www.v2ex.com/t/{topicId}",
+                                Postscript = main.QuerySelectorAll("div.subtle").Select(subtle => new TopicModel
+                                {
+                                    Content = subtle.QuerySelector("div.topic_content").InnerHtml,
+                                    LastReply = subtle.QuerySelector("span.fade").TextContent
+                                }).ToList(),
+                                IsCollected = isCollected,
+                                Collect = isCollected ? "已收藏" : "收藏",
+                                Content = main.QuerySelector("div.topic_content")?.InnerHtml?.Trim(),
+                                Replies = maxReply,
+                                CreateDate = node.QuerySelector("small.gray span").TextContent.Trim(),
+                                NodeName = nodeLink?.TextContent?.Trim(),
+                                NodeSlug = nodeLink?.GetAttribute("href")?.Replace("/go/", "").Trim('/')
+                            };
+                        }
+                        catch
+                        {
+                            headerFailed = true;
+                        }
                     }
-                    catch
+
+                    if (headerFailed)
                     {
-                        Toast.ShowTips("加载失败，可能无权访问该主题");
-                        return new PagesBaseModel<ReplyModel>
-                        {
-                            Pages = 0,
-                            Entity = new List<ReplyModel>()
-                        };
+                        return (Topic: (TopicModel)null, HeaderFailed: true, Replies: new List<ReplyModel>(), TotalReplies: 0);
                     }
+
+                    var lzUsername = parsedTopic?.Member?.Username ?? existingLzUsername;
+                    var repliesList = main.QuerySelectorAll("div.cell[id^='r_']").Select(cell =>
+                    {
+                        var username = cell.QuerySelector("strong")?.TextContent?.Trim() ?? "";
+                        var thanksMatch = Regex.Match(cell.QuerySelector("span.small.fade")?.TextContent ?? "", @"\d+");
+                        int.TryParse(cell.Id.AsSpan(2), out var id);
+                        return new ReplyModel
+                        {
+                            Id = id,
+                            Avater = cell.QuerySelector("img.avatar")?.GetAttribute("src")
+                                     ?? cell.QuerySelector("img")?.GetAttribute("src"),
+                            Username = username,
+                            Content = cell.QuerySelector("div.reply_content")?.InnerHtml.Trim() ?? "",
+                            Thanks = thanksMatch.Success ? int.Parse(thanksMatch.Value) : 0,
+                            Floor = $"#{cell.QuerySelector("span.no")?.TextContent}",
+                            ReplyDate = cell.QuerySelector("span.ago")?.TextContent?.Trim() ?? "",
+                            IsLz = lzUsername == username,
+                            IsThanked = cell.QuerySelector("div.thank_area")?.ClassList.Contains("thanked") ?? false
+                        };
+                    }).ToList();
+
+                    var totalReplies = parsedTopic?.Replies ?? existingRepliesCount;
+                    return (Topic: parsedTopic, HeaderFailed: false, Replies: repliesList, TotalReplies: totalReplies);
+                });
+
+                if (parsed.HeaderFailed)
+                {
+                    Toast.ShowTips("加载失败，可能无权访问该主题");
+                    return new PagesBaseModel<ReplyModel>
+                    {
+                        Pages = 0,
+                        Entity = new List<ReplyModel>()
+                    };
                 }
 
-                var lzUsername = Topic.Member?.Username;
-                var replies = main.QuerySelectorAll("div.cell[id^='r_']").Select(cell =>
+                if (parsed.Topic != null)
                 {
-                    var username = cell.QuerySelector("strong")?.TextContent?.Trim() ?? "";
-                    var thanksMatch = Regex.Match(cell.QuerySelector("span.small.fade")?.TextContent ?? "", @"\d+");
-                    int.TryParse(cell.Id.AsSpan(2), out var id);
-                    return new ReplyModel
-                    {
-                        Id = id,
-                        Avater = cell.QuerySelector("img.avatar")?.GetAttribute("src")
-                                 ?? cell.QuerySelector("img")?.GetAttribute("src"),
-                        Username = username,
-                        Content = cell.QuerySelector("div.reply_content")?.InnerHtml.Trim() ?? "",
-                        Thanks = thanksMatch.Success ? int.Parse(thanksMatch.Value) : 0,
-                        Floor = $"#{cell.QuerySelector("span.no")?.TextContent}",
-                        ReplyDate = cell.QuerySelector("span.ago")?.TextContent?.Trim() ?? "",
-                        IsLz = lzUsername == username,
-                        IsThanked = cell.QuerySelector("div.thank_area")?.ClassList.Contains("thanked") ?? false
-                    };
-                });
+                    Topic = parsed.Topic;
+                    _ = BrowseHistoryStore.AddAsync(parsed.Topic);
+                }
+
                 return new PagesBaseModel<ReplyModel>
                 {
-                    Pages = Topic.Replies % 100 == 0 ? Topic.Replies / 100 : Topic.Replies / 100 + 1,
-                    Entity = replies
+                    Pages = parsed.TotalReplies % 100 == 0 ? parsed.TotalReplies / 100 : parsed.TotalReplies / 100 + 1,
+                    Entity = parsed.Replies
                 };
             };
         }

@@ -77,7 +77,8 @@ namespace iV2EX.Views
 
                 try
                 {
-                    var bytes = await ApiClient.Client.GetByteArrayAsync(_imageUrl);
+                    var bytes = await ImageBytesCache.GetOrDownloadAsync(_imageUrl);
+                    if (bytes == null || bytes.Length == 0) return;
                     ImagePanel.Source = await GetBitmapFromUrl.GetBitmapFromBytes(bytes);
 
                     var extension = Path.GetExtension(new Uri(_imageUrl).AbsolutePath);

@@ -14,9 +14,9 @@ namespace iV2EX.Views
 {
     public partial class WriteTopicView
     {
-        private static List<NodeModel> _cachedNodes;
         private static readonly List<NodeModel> _emptyNodes = new();
-        private List<NodeModel> _nodes => _cachedNodes ?? _emptyNodes;
+        private List<NodeModel> _loadedNodes;
+        private List<NodeModel> _nodes => _loadedNodes ?? _emptyNodes;
         private NodeModel _selectedNode;
         private string _currentSearchText = string.Empty;
         private string _syntax = "default";
@@ -32,12 +32,12 @@ namespace iV2EX.Views
 
             WrittenPage.Loaded += async (s, e) =>
             {
-                if (_cachedNodes != null) return;
+                if (_loadedNodes != null) return;
                 LoadingBar.Visibility = Microsoft.UI.Xaml.Visibility.Visible;
                 NodeStatusHint.Text = "正在加载节点列表...";
                 try
                 {
-                    _cachedNodes = await AsyncHelper.RetryAsync(() => ApiClient.GetNodes(), 3);
+                    _loadedNodes = await AsyncHelper.RetryAsync(() => ApiClient.GetNodesCachedAsync(), 3);
                     NodeStatusHint.Text = _selectedNode == null ? "请选择节点后发布主题" : $"将发布到节点：{_selectedNode.Title}";
                 }
                 catch

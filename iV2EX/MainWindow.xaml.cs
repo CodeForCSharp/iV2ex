@@ -18,6 +18,7 @@ using System.Linq;
 using System.Net;
 using System.Runtime.InteropServices;
 using System.Text.RegularExpressions;
+using System.Threading.Tasks;
 using Windows.Storage;
 using WinRT.Interop;
 
@@ -136,7 +137,7 @@ namespace iV2EX
             }
         }
 
-        private async void AppTitleBar_Loaded(object sender, RoutedEventArgs e)
+        private void AppTitleBar_Loaded(object sender, RoutedEventArgs e)
         {
             if (AppWindowTitleBar.IsCustomizationSupported())
                 SetTitleBar(AppTitleBar);
@@ -157,26 +158,6 @@ namespace iV2EX
                 hasCookies = true;
             }
 
-            if (hasCookies)
-            {
-                var isValid = false;
-                try
-                {
-                    var html = await ApiClient.GetMainPage();
-                    isValid = html.Contains("登出");
-                }
-                catch
-                {
-                    isValid = true;
-                }
-
-                if (!isValid)
-                {
-                    ApiClient.ClearCookies();
-                    hasCookies = false;
-                }
-            }
-
             PageFrame.Navigate(hasCookies ? typeof(MainPage) : typeof(UserLoginView));
             UpdateBackButton();
             UpdateTitle(hasCookies ? MainPage.Instance?.ActiveSectionTitle : "登录");
@@ -184,6 +165,32 @@ namespace iV2EX
             if (AppWindowTitleBar.IsCustomizationSupported())
             {
                 SetDragRegionForCustomTitleBar(m_AppWindow);
+            }
+
+            if (hasCookies)
+            {
+                _ = ValidateSessionInBackgroundAsync();
+            }
+        }
+
+        private async Task ValidateSessionInBackgroundAsync()
+        {
+            try
+            {
+                var html = await ApiClient.GetMainPageCachedAsync(TimeSpan.FromSeconds(15));
+                if (!html.Contains("登出"))
+                {
+                    ApiClient.ClearCookies();
+                    PageStack.Clear();
+                    PageFrame.BackStack.Clear();
+                    PageFrame.Navigate(typeof(UserLoginView));
+                    UpdateBackButton();
+                    UpdateTitle("登录");
+                }
+            }
+            catch
+            {
+                // Keep current session when offline or experiencing transient network issues
             }
         }
 

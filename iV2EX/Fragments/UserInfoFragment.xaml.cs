@@ -55,15 +55,15 @@ namespace iV2EX.Fragments
         {
             if (_isRefreshing) return;
             if (DateTimeOffset.UtcNow - _lastRefreshedAt < AutoRefreshInterval) return;
-            await RefreshAsync(showErrorToast: false);
+            await RefreshAsync(showErrorToast: false, allowCache: true);
         }
 
         private async void Refresh_Click(object sender, RoutedEventArgs e)
         {
-            await RefreshAsync(showErrorToast: true);
+            await RefreshAsync(showErrorToast: true, allowCache: false);
         }
 
-        private async Task RefreshAsync(bool showErrorToast)
+        private async Task RefreshAsync(bool showErrorToast, bool allowCache = false)
         {
             if (_isRefreshing) return;
             _isRefreshing = true;
@@ -71,7 +71,7 @@ namespace iV2EX.Fragments
             LoadingBar.Visibility = Microsoft.UI.Xaml.Visibility.Visible;
             try
             {
-                var data = await AsyncHelper.RetryAsync(LoadData, 3);
+                var data = await AsyncHelper.RetryAsync(() => LoadData(allowCache), 3);
                 if (data != null)
                 {
                     People = data;
@@ -178,31 +178,36 @@ namespace iV2EX.Fragments
             }
         }
 
-        private async Task<PersonCenterModel> LoadData()
+        private async Task<PersonCenterModel> LoadData(bool allowCache)
         {
-            var html = await ApiClient.GetMainPage();
-            var right = new HtmlParser().ParseDocument(html).GetElementById("Rightbar");
-            var tables = right.QuerySelectorAll("table");
-            var spans = tables[1].QuerySelectorAll("span.bigger");
-            var moneyLink = right.QuerySelector("div#money a");
-            return new PersonCenterModel
+            var html = allowCache
+                ? await ApiClient.GetMainPageCachedAsync(TimeSpan.FromSeconds(15))
+                : await ApiClient.GetMainPage();
+            return await Task.Run(() =>
             {
-                Member = new MemberModel
+                var right = new HtmlParser().ParseDocument(html).GetElementById("Rightbar");
+                var tables = right.QuerySelectorAll("table");
+                var spans = tables[1].QuerySelectorAll("span.bigger");
+                var moneyLink = right.QuerySelector("div#money a");
+                return new PersonCenterModel
                 {
-                    Image = tables[0].QuerySelector("img").GetAttribute("src"),
-                    Username = tables[0].QuerySelector("span.bigger").QuerySelector("a").TextContent,
-                },
-                CollectedNodes = spans[0].TextContent,
-                CollectedTopics = spans[1].TextContent,
-                NoticePeople = spans[2].TextContent,
-                Gold = ParseCoin(moneyLink, "G"),
-                Silver = ParseCoin(moneyLink, "S"),
-                Bronze = ParseCoin(moneyLink, "B"),
-                Notifications = right.QuerySelector("a[href='/notifications']").TextContent.Split(' ')
-                    .FirstOrDefault(),
-                IsNotChecked = right.QuerySelector("a[href='/mission/daily']") != null,
-                ActivityPercent = ParseActivityPercent(right)
-            };
+                    Member = new MemberModel
+                    {
+                        Image = tables[0].QuerySelector("img").GetAttribute("src"),
+                        Username = tables[0].QuerySelector("span.bigger").QuerySelector("a").TextContent,
+                    },
+                    CollectedNodes = spans[0].TextContent,
+                    CollectedTopics = spans[1].TextContent,
+                    NoticePeople = spans[2].TextContent,
+                    Gold = ParseCoin(moneyLink, "G"),
+                    Silver = ParseCoin(moneyLink, "S"),
+                    Bronze = ParseCoin(moneyLink, "B"),
+                    Notifications = right.QuerySelector("a[href='/notifications']").TextContent.Split(' ')
+                        .FirstOrDefault(),
+                    IsNotChecked = right.QuerySelector("a[href='/mission/daily']") != null,
+                    ActivityPercent = ParseActivityPercent(right)
+                };
+            });
         }
 
         private static double ParseActivityPercent(IElement right)

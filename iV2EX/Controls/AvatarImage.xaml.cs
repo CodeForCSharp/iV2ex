@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Concurrent;
 using System.Threading.Tasks;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
@@ -11,10 +10,6 @@ namespace iV2EX.Controls
 {
     public sealed partial class AvatarImage : UserControl
     {
-        private const int MaxCacheEntries = 300;
-        private static readonly ConcurrentDictionary<string, byte[]> BytesCache = new();
-        private static readonly ConcurrentDictionary<string, Task<byte[]>> InFlightDownloads = new();
-
         private string _currentUrl;
 
         public static readonly DependencyProperty ImageUrlProperty =
@@ -81,38 +76,6 @@ namespace iV2EX.Controls
             return url;
         }
 
-        private static Task<byte[]> GetOrDownloadBytesAsync(string url)
-        {
-            if (BytesCache.TryGetValue(url, out var cached))
-                return Task.FromResult(cached);
-
-            return InFlightDownloads.GetOrAdd(url, DownloadAsync);
-
-            static async Task<byte[]> DownloadAsync(string targetUrl)
-            {
-                try
-                {
-                    var bytes = await ApiClient.Client.GetByteArrayAsync(targetUrl);
-                    if (bytes is { Length: > 0 })
-                    {
-                        if (BytesCache.Count >= MaxCacheEntries)
-                            BytesCache.Clear();
-                        BytesCache[targetUrl] = bytes;
-                        return bytes;
-                    }
-                    return null;
-                }
-                catch
-                {
-                    return null;
-                }
-                finally
-                {
-                    InFlightDownloads.TryRemove(targetUrl, out _);
-                }
-            }
-        }
-
         private async Task LoadAvatarAsync(string rawUrl)
         {
             var normalizedUrl = NormalizeUrl(rawUrl);
@@ -131,13 +94,14 @@ namespace iV2EX.Controls
                 return;
             }
 
-            var bytes = await GetOrDownloadBytesAsync(normalizedUrl);
+            var bytes = await ImageBytesCache.GetOrDownloadAsync(normalizedUrl);
             if (_currentUrl != normalizedUrl || bytes == null)
                 return;
 
             try
             {
-                var source = await GetBitmapFromUrl.GetBitmapFromBytes(bytes);
+                var decodeWidth = AvatarSize > 0 ? (int)Math.Ceiling(AvatarSize) : 0;
+                var source = await GetBitmapFromUrl.GetBitmapFromBytes(bytes, decodeWidth);
                 if (_currentUrl != normalizedUrl || source == null)
                     return;
 

@@ -5,12 +5,19 @@ using System.Text;
 using System.Threading.Tasks;
 using AngleSharp.Dom;
 using AngleSharp.Html.Dom;
+using AngleSharp.Html.Parser;
 using iV2EX.Model;
 
 namespace iV2EX.GetData
 {
     class DomParse
     {
+        public static Task<IHtmlDocument> ParseDocumentAsync(string html) =>
+            Task.Run(() => new HtmlParser().ParseDocument(html));
+
+        public static Task<List<TopicModel>> ParseTopicsAsync(string html) =>
+            Task.Run(() => ParseTopics(new HtmlParser().ParseDocument(html)).ToList());
+
         public static int ParseMaxPage(IHtmlDocument dom)
         {
             if (dom == null) return 0;

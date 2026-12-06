@@ -16,10 +16,12 @@ namespace iV2EX.Fragments
 {
     public partial class CollectedTopicsFragment
     {
+        private static readonly TimeSpan TabCacheTtl = TimeSpan.FromSeconds(60);
         private int _loadGeneration;
         private CancellationTokenSource _loadCts;
         private CollectedListModel _selectedTab;
-        private readonly Action _loadTopicsAction;
+        private readonly Dictionary<string, (List<TopicModel> Items, DateTimeOffset CachedAt)> _tabCache = new();
+        private readonly Action<bool> _loadTopicsAction;
 
         private readonly CollectedListModel[] _tabs =
         {
@@ -43,23 +45,39 @@ namespace iV2EX.Fragments
             InitializeComponent();
             LabelPanel.ItemsSource = _tabs;
 
-            async Task<IEnumerable<TopicModel>> loadData(string tabName)
+            async Task<List<TopicModel>> loadData(string tabName, CancellationToken token)
             {
-                var html = await ApiClient.GetTopicsWithTab(tabName);
-                var dom = new HtmlParser().ParseDocument(html);
-                return DomParse.ParseTopics(dom);
+                var html = await ApiClient.GetTopicsWithTab(tabName, token);
+                token.ThrowIfCancellationRequested();
+                return await DomParse.ParseTopicsAsync(html);
             }
 
-            async void LoadTopics()
+            async void LoadTopics(bool forceRefresh)
             {
                 if (_selectedTab == null) return;
 
+                var tabName = _selectedTab.Name;
                 var generation = ++_loadGeneration;
                 _loadCts?.Cancel();
                 _loadCts?.Dispose();
                 _loadCts = new CancellationTokenSource();
+                var token = _loadCts.Token;
 
                 ErrorPanel.Visibility = Visibility.Collapsed;
+
+                if (!forceRefresh &&
+                    _tabCache.TryGetValue(tabName, out var cached) &&
+                    DateTimeOffset.UtcNow - cached.CachedAt <= TabCacheTtl)
+                {
+                    LoadingRing.IsActive = false;
+                    LoadingRing.Visibility = Visibility.Collapsed;
+                    LoadingBar.Visibility = Visibility.Collapsed;
+                    News.Clear();
+                    foreach (var item in cached.Items)
+                        News.Add(item);
+                    return;
+                }
+
                 if (News.Count == 0)
                 {
                     LoadingRing.IsActive = true;
@@ -73,15 +91,16 @@ namespace iV2EX.Fragments
 
                 try
                 {
-                    var topics = await AsyncHelper.RetryAsync(() => loadData(_selectedTab.Name), 3);
-                    if (generation != _loadGeneration) return;
+                    var topics = await AsyncHelper.RetryAsync(() => loadData(tabName, token), 3, cancellationToken: token);
+                    if (generation != _loadGeneration || token.IsCancellationRequested) return;
 
+                    _tabCache[tabName] = (topics, DateTimeOffset.UtcNow);
                     News.Clear();
-                    if (topics != null)
-                    {
-                        foreach (var item in topics)
-                            News.Add(item);
-                    }
+                    foreach (var item in topics)
+                        News.Add(item);
+                }
+                catch (OperationCanceledException)
+                {
                 }
                 catch
                 {
@@ -104,7 +123,7 @@ namespace iV2EX.Fragments
 
             _loadTopicsAction = LoadTopics;
 
-            RetryButton.Click += (s, e) => { LoadTopics(); };
+            RetryButton.Click += (s, e) => { LoadTopics(forceRefresh: true); };
 
             NewsList.ItemClick += (s, e) =>
             {
@@ -124,7 +143,7 @@ namespace iV2EX.Fragments
                 _selectedTab.IsSelected = false;
             _selectedTab = tab;
             _selectedTab.IsSelected = true;
-            _loadTopicsAction?.Invoke();
+            _loadTopicsAction?.Invoke(false);
         }
 
         private void TabButton_Click(object sender, RoutedEventArgs e)
@@ -135,7 +154,7 @@ namespace iV2EX.Fragments
 
         private void Refresh_Click(object sender, RoutedEventArgs e)
         {
-            _loadTopicsAction?.Invoke();
+            _loadTopicsAction?.Invoke(true);
         }
     }
 }

@@ -30,7 +30,7 @@ namespace iV2EX.Fragments
 
             RetryButton.Click += async (s, e) =>
             {
-                await LoadNodesAsync();
+                await LoadNodesAsync(forceRefresh: true);
             };
 
             InView.ItemClick += (s, e) =>
@@ -40,7 +40,7 @@ namespace iV2EX.Fragments
             };
         }
 
-        private async Task LoadNodesAsync()
+        private async Task LoadNodesAsync(bool forceRefresh = false)
         {
             if (_isLoading) return;
             _isLoading = true;
@@ -51,7 +51,7 @@ namespace iV2EX.Fragments
 
             try
             {
-                _allNodes = await AsyncHelper.RetryAsync(() => ApiClient.GetNodes(), 3);
+                _allNodes = await AsyncHelper.RetryAsync(() => ApiClient.GetNodesCachedAsync(forceRefresh), 3);
                 ApplyFilter(SearchBox.Text);
             }
             catch

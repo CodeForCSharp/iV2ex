@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.UI;
 using Microsoft.UI.Xaml.Controls;
@@ -34,8 +35,7 @@ namespace iV2EX.Controls
             if (html.IndexOf('<') < 0 && html.IndexOf('&') < 0)
                 return new List<Paragraph> { new Paragraph { Inlines = { new Run { Text = html } } } };
 
-            var parser = new HtmlParser();
-            var doc = await parser.ParseDocumentAsync(html);
+            var doc = await Task.Run(() => new HtmlParser().ParseDocument(html));
 
             var paragraphs = new List<Paragraph>();
             var current = new Paragraph();
@@ -620,17 +620,34 @@ namespace iV2EX.Controls
                 s.Handled = true;
                 PageStack.Next("Right", "Right", typeof(ImageViewerPage), source);
             };
-            current.Inlines.Add(new InlineUIContainer { Child = viewBox });
-            _ = new Func<Task>(async () =>
+            var cts = new CancellationTokenSource();
+            var token = cts.Token;
+            bitmap.Unloaded += (_, _) =>
             {
-                try
+                var currentCts = Interlocked.Exchange(ref cts, null);
+                if (currentCts != null)
                 {
-                    bitmap.Source = await GetBitmapFromUrl.GetBitmapFromStream(source);
+                    currentCts.Cancel();
+                    currentCts.Dispose();
                 }
-                catch
-                {
-                }
-            })();
+            };
+            current.Inlines.Add(new InlineUIContainer { Child = viewBox });
+            _ = LoadInlineImageAsync(bitmap, source, token);
+        }
+
+        private static async Task LoadInlineImageAsync(Image bitmap, string source, CancellationToken token)
+        {
+            try
+            {
+                var bytes = await ImageBytesCache.GetOrDownloadAsync(source, token);
+                if (token.IsCancellationRequested || bytes == null) return;
+                var imgSource = await GetBitmapFromUrl.GetBitmapFromBytes(bytes);
+                if (token.IsCancellationRequested || imgSource == null) return;
+                bitmap.Source = imgSource;
+            }
+            catch
+            {
+            }
         }
 
         private static void RenderVideo(INode videoNode, List<Paragraph> paragraphs)

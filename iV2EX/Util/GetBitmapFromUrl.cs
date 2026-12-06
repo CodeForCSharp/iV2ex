@@ -21,26 +21,31 @@ namespace iV2EX.Util
             return await LoadFromStream(memStream);
         }
 
-        public static async Task<ImageSource> GetBitmapFromBytes(byte[] bytes)
+        public static async Task<ImageSource> GetBitmapFromBytes(byte[] bytes, int decodePixelWidth = 0)
         {
             if (bytes == null || bytes.Length == 0) return null;
             var memStream = new InMemoryRandomAccessStream();
             await memStream.WriteAsync(bytes.AsBuffer());
-            return await LoadFromStream(memStream);
+            return await LoadFromStream(memStream, decodePixelWidth);
         }
 
-        private static async Task<ImageSource> LoadFromStream(InMemoryRandomAccessStream memStream)
+        private static async Task<ImageSource> LoadFromStream(InMemoryRandomAccessStream memStream, int decodePixelWidth = 0)
         {
             return await IsWebp(memStream)
                 ? await LoadWebp(memStream)
-                : await LoadBitmapImage(memStream);
+                : await LoadBitmapImage(memStream, decodePixelWidth);
         }
 
-        private static async Task<ImageSource> LoadBitmapImage(IRandomAccessStream stream)
+        private static async Task<ImageSource> LoadBitmapImage(IRandomAccessStream stream, int decodePixelWidth = 0)
         {
             // BitmapImage decodes lazily (including GIF animation frames), so the stream must stay open.
             stream.Seek(0);
             var image = new BitmapImage();
+            if (decodePixelWidth > 0)
+            {
+                image.DecodePixelType = DecodePixelType.Logical;
+                image.DecodePixelWidth = decodePixelWidth;
+            }
             await image.SetSourceAsync(stream);
             return image;
         }

@@ -29,23 +29,26 @@ namespace iV2EX.Views
             async Task<MemberModel> loadData()
             {
                 var html = await ApiClient.GetMemberInformation(_username);
-                var cell = new HtmlParser().ParseDocument(html).GetElementById("Main").QuerySelector("div.cell");
-                var inputs = cell.QuerySelectorAll("input");
-                if (inputs.Length == 0)
+                return await Task.Run(() =>
+                {
+                    var cell = new HtmlParser().ParseDocument(html).GetElementById("Main").QuerySelector("div.cell");
+                    var inputs = cell.QuerySelectorAll("input");
+                    if (inputs.Length == 0)
+                        return new MemberModel
+                        {
+                            Image = cell.QuerySelector("img").GetAttribute("src"),
+                            Username = cell.QuerySelector("h1").TextContent
+                        };
                     return new MemberModel
                     {
                         Image = cell.QuerySelector("img").GetAttribute("src"),
+                        Notice = "https://www.v2ex.com" + inputs[0].GetAttribute("onclick").Split('\'')[3],
+                        IsNotice = inputs[0].GetAttribute("value"),
+                        Block = "https://www.v2ex.com" + inputs[1].GetAttribute("onclick").Split('\'')[3],
+                        IsBlock = inputs[1].GetAttribute("value"),
                         Username = cell.QuerySelector("h1").TextContent
                     };
-                return new MemberModel
-                {
-                    Image = cell.QuerySelector("img").GetAttribute("src"),
-                    Notice = "https://www.v2ex.com" + inputs[0].GetAttribute("onclick").Split('\'')[3],
-                    IsNotice = inputs[0].GetAttribute("value"),
-                    Block = "https://www.v2ex.com" + inputs[1].GetAttribute("onclick").Split('\'')[3],
-                    IsBlock = inputs[1].GetAttribute("value"),
-                    Username = cell.QuerySelector("h1").TextContent
-                };
+                });
             }
 
             MemberPage.Loaded += async (s, e) =>
@@ -151,63 +154,69 @@ namespace iV2EX.Views
                     };
                 }
 
-                var dom = new HtmlParser().ParseDocument(html);
-                var pages = DomParse.ParseMaxPage(dom);
-                var topics = dom.GetElementById("Main").GetElementsByClassName("cell item").Select(node =>
+                return await Task.Run(() =>
                 {
-                    var hrefs = node.QuerySelectorAll("a");
-                    var topic = new TopicModel
+                    var dom = new HtmlParser().ParseDocument(html);
+                    var pages = DomParse.ParseMaxPage(dom);
+                    var topics = dom.GetElementById("Main").GetElementsByClassName("cell item").Select(node =>
                     {
-                        Title = hrefs[0].TextContent,
-                        NodeName = hrefs[1].TextContent,
-                        Member = new MemberModel
+                        var hrefs = node.QuerySelectorAll("a");
+                        var topic = new TopicModel
                         {
-                            Username = hrefs[2].TextContent
-                        },
-                        Id = int.Parse(new Regex("/t/([0-9]*)").Match(hrefs[0].GetAttribute("href")).Groups[1].Value)
-                    };
-                    if (hrefs.Length == 5)
-                    {
-                        topic.LastUsername = $"最后回复者 :{hrefs[3].TextContent}";
-                        topic.Replies = int.Parse(hrefs[4].TextContent);
-                        var last = node.QuerySelector("span.topic_info").TextContent.Split('•')[2].Trim();
-                        last = last.Contains("最后回复") ? "" : last;
-                        topic.LastReply = $"时间 : {last.Trim()}";
-                    }
+                            Title = hrefs[0].TextContent,
+                            NodeName = hrefs[1].TextContent,
+                            Member = new MemberModel
+                            {
+                                Username = hrefs[2].TextContent
+                            },
+                            Id = int.Parse(new Regex("/t/([0-9]*)").Match(hrefs[0].GetAttribute("href")).Groups[1].Value)
+                        };
+                        if (hrefs.Length == 5)
+                        {
+                            topic.LastUsername = $"最后回复者 :{hrefs[3].TextContent}";
+                            topic.Replies = int.Parse(hrefs[4].TextContent);
+                            var last = node.QuerySelector("span.topic_info").TextContent.Split('•')[2].Trim();
+                            last = last.Contains("最后回复") ? "" : last;
+                            topic.LastReply = $"时间 : {last.Trim()}";
+                        }
 
-                    return topic;
+                        return topic;
+                    }).ToList();
+                    return new PagesBaseModel<TopicModel>
+                    {
+                        Pages = pages,
+                        Entity = topics
+                    };
                 });
-                return new PagesBaseModel<TopicModel>
-                {
-                    Pages = pages,
-                    Entity = topics
-                };
             };
             Notifications.LoadDataTask = async count =>
             {
                 var html = await ApiClient.GetRepliesByUsername(_username, Notifications.CurrentPage);
-                var dom = new HtmlParser().ParseDocument(html);
-                var main = dom.GetElementById("Main");
-                var nodes = main.QuerySelectorAll("div.dock_area");
-                var replies = main.QuerySelectorAll("div.reply_content");
-                var pages = DomParse.ParseMaxPage(dom);
-                var notifications = nodes.Select(
-                    (node, i) =>
-                    {
-                        var href = node.QuerySelector("a");
-                        var span = node.QuerySelector("span");
-                        return new NotificationModel
-                        {
-                            Title = href.TextContent,
-                            Content = replies[i].TextContent,
-                            ReplyDate = span.TextContent
-                        };
-                    });
-                return new PagesBaseModel<NotificationModel>
+                return await Task.Run(() =>
                 {
-                    Pages = pages,
-                    Entity = notifications
-                };
+                    var dom = new HtmlParser().ParseDocument(html);
+                    var main = dom.GetElementById("Main");
+                    var nodes = main.QuerySelectorAll("div.dock_area");
+                    var replies = main.QuerySelectorAll("div.reply_content");
+                    var pages = DomParse.ParseMaxPage(dom);
+                    var notifications = nodes.Select(
+                        (node, i) =>
+                        {
+                            var href = node.QuerySelector("a");
+                            var span = node.QuerySelector("span");
+                            return new NotificationModel
+                            {
+                                Title = href.TextContent,
+                                Content = replies[i].TextContent,
+                                ReplyDate = span.TextContent
+                            };
+                        }).ToList();
+                    return new PagesBaseModel<NotificationModel>
+                    {
+                        Pages = pages,
+                        Entity = notifications
+                    };
+                });
             };
         }
 
