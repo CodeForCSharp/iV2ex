@@ -1,12 +1,14 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Net;
 using System.Net.Http;
 using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 using iV2EX.Model;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using Windows.Storage;
 
 namespace iV2EX.GetData
 {
@@ -21,6 +23,19 @@ namespace iV2EX.GetData
         public const string Host = "https://www.v2ex.com";
 
         public static HttpClientHandler Handler { get; } = new HttpClientHandler();
+
+        public static void ClearCookies()
+        {
+            ApplicationData.Current.LocalSettings.Values.Remove("Cookies");
+            foreach (var uri in new[] { new Uri(Host), new Uri("https://v2ex.com") })
+            {
+                var cookies = Handler.CookieContainer.GetCookies(uri);
+                foreach (Cookie cookie in cookies)
+                {
+                    cookie.Expired = true;
+                }
+            }
+        }
 
         public static HttpClient Client { get; } = new HttpClient(Handler)
         {

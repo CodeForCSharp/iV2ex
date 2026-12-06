@@ -46,6 +46,7 @@ namespace iV2EX.Views
                     LoadingRing.IsActive = false;
                     LoadingRing.Visibility = Visibility.Collapsed;
                     LoadingBar.Visibility = Visibility.Collapsed;
+                    TryScrollToTargetFloor();
                 }
             };
             Replies.LoadFailed += _ => Toast.ShowTips("加载失败，请稍后重试");
@@ -64,13 +65,18 @@ namespace iV2EX.Views
                 try
                 {
                     var html = await ApiClient.GetTopicInformation(_id);
-                    var once = new HtmlParser().ParseDocument(html).QuerySelector("input[name='once']").GetAttribute("value");
+                    var once = new HtmlParser().ParseDocument(html).QuerySelector("input[name='once']")?.GetAttribute("value");
+                    if (string.IsNullOrEmpty(once))
+                    {
+                        Toast.ShowTips("无法获取回复凭证，请重试");
+                        return;
+                    }
                     var pramas = new Dictionary<string, string>
                     {
                         {"content", content},
                         {"once", once}
                     };
-                    var text = await ApiClient.ReplyTopic($"https://www.v2ex.com/t{_id}",
+                    var text = await ApiClient.ReplyTopic($"https://www.v2ex.com/t/{_id}",
                         new FormUrlEncodedContent(pramas), _id);
                     if (text.Contains("你回复过于频繁了"))
                         Toast.ShowTips("您被禁言1800秒");
@@ -198,6 +204,31 @@ namespace iV2EX.Views
             }
         }
 
+        private void TryScrollToTargetFloor()
+        {
+            if (_replyfloor <= 0) return;
+
+            var targetFloor = $"#{_replyfloor}";
+            var target = Replies.FirstOrDefault(r => r.Floor == targetFloor);
+            if (target != null)
+            {
+                _replyfloor = 0;
+                DispatcherQueue.TryEnqueue(() =>
+                    NewsList.ScrollIntoView(target, ScrollIntoViewAlignment.Leading));
+                return;
+            }
+
+            var targetPage = (_replyfloor - 1) / 100 + 1;
+            if (Replies.HasMoreItems && Replies.CurrentPage <= targetPage)
+            {
+                DispatcherQueue.TryEnqueue(() => _ = Replies.LoadMoreItemsAsync(100));
+            }
+            else
+            {
+                _replyfloor = 0;
+            }
+        }
+
         [NotifyPropertyChangedInvocator]
         protected virtual void OnPropertyChanged([CallerMemberName] string propertyName = null)
         {
@@ -315,7 +346,12 @@ namespace iV2EX.Views
                 if (result != ContentDialogResult.Primary) return;
 
                 var html = await ApiClient.GetTopicInformation(_id);
-                var once = new HtmlParser().ParseDocument(html).QuerySelector("input[name='once']").GetAttribute("value");
+                var once = new HtmlParser().ParseDocument(html).QuerySelector("input[name='once']")?.GetAttribute("value");
+                if (string.IsNullOrEmpty(once))
+                {
+                    Toast.ShowTips("无法获取操作凭证，请重试");
+                    return;
+                }
 
                 var error = await ApiClient.ThankReply(reply.Id, once);
                 if (error == null)

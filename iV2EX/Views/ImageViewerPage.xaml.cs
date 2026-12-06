@@ -77,16 +77,15 @@ namespace iV2EX.Views
 
                 try
                 {
-                    ImagePanel.Source = await GetBitmapFromUrl.GetBitmapFromStream(_imageUrl);
+                    var bytes = await ApiClient.Client.GetByteArrayAsync(_imageUrl);
+                    ImagePanel.Source = await GetBitmapFromUrl.GetBitmapFromBytes(bytes);
 
-                    using var stream = await ApiClient.GetStream(_imageUrl);
                     var extension = Path.GetExtension(new Uri(_imageUrl).AbsolutePath);
-                    if (string.IsNullOrEmpty(extension))
+                    if (string.IsNullOrEmpty(extension) || extension.Length > 6)
                         extension = ".png";
                     _file = await ApplicationData.Current.TemporaryFolder.CreateFileAsync(
                         $"iv2ex_image{extension}", CreationCollisionOption.ReplaceExisting);
-                    using var fileStream = await _file.OpenStreamForWriteAsync();
-                    await stream.CopyToAsync(fileStream);
+                    await FileIO.WriteBytesAsync(_file, bytes);
                 }
                 catch
                 {
@@ -115,7 +114,7 @@ namespace iV2EX.Views
             ImageScrollViewer.ChangeView(null, null, newZoom);
         }
 
-        private async void CopyButton_Click(object sender, RoutedEventArgs e)
+        private void CopyButton_Click(object sender, RoutedEventArgs e)
         {
             if (_file == null)
             {
@@ -147,7 +146,9 @@ namespace iV2EX.Views
                 var library = await StorageLibrary.GetLibraryAsync(KnownLibraryId.Pictures);
                 var path = await library.SaveFolder.CreateFolderAsync("iV2EX",
                     CreationCollisionOption.OpenIfExists);
-                await _file.CopyAsync(path, _file.Name, NameCollisionOption.ReplaceExisting);
+                var ext = Path.GetExtension(_file.Name);
+                var saveName = $"iV2EX_{DateTime.Now:yyyyMMdd_HHmmss}{ext}";
+                await _file.CopyAsync(path, saveName, NameCollisionOption.GenerateUniqueName);
                 ToastTips.ShowTips("已经保存到图片库");
             }
             catch

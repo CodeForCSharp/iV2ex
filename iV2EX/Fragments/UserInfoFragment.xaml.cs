@@ -171,6 +171,7 @@ namespace iV2EX.Fragments
 
             if (await dialog.ShowAsync() == ContentDialogResult.Primary)
             {
+                ApiClient.ClearCookies();
                 PageStack.Clear();
                 App.Window.PageFrame.BackStack.Clear();
                 App.Window.PageFrame.Navigate(typeof(UserLoginView));

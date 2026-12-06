@@ -6,19 +6,32 @@ namespace iV2EX.Util
 {
     public static class AsyncHelper
     {
-        public static async Task<T> RetryAsync<T>(Func<Task<T>> factory, int maxRetries)
+        public static async Task<T> RetryAsync<T>(
+            Func<Task<T>> factory,
+            int maxRetries,
+            TimeSpan? initialDelay = null,
+            CancellationToken cancellationToken = default)
         {
-            for (var i = 0; i < maxRetries; i++)
+            var attempts = Math.Max(1, maxRetries);
+            var delay = initialDelay ?? TimeSpan.FromMilliseconds(300);
+
+            for (var i = 0; ; i++)
             {
+                cancellationToken.ThrowIfCancellationRequested();
                 try
                 {
                     return await factory();
                 }
-                catch when (i < maxRetries - 1)
+                catch (OperationCanceledException)
                 {
+                    throw;
+                }
+                catch when (i < attempts - 1)
+                {
+                    await Task.Delay(delay, cancellationToken);
+                    delay = TimeSpan.FromMilliseconds(Math.Min(delay.TotalMilliseconds * 2, 3000));
                 }
             }
-            return await factory();
         }
 
         public static Action<T> Debounce<T>(Action<T> action, TimeSpan interval)

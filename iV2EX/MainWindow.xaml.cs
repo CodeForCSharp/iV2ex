@@ -172,13 +172,7 @@ namespace iV2EX
 
                 if (!isValid)
                 {
-                    localSettings.Values.Remove("Cookies");
-                    var v2exUri = new Uri("https://www.v2ex.com");
-                    var cookies = ApiClient.Handler.CookieContainer.GetCookies(v2exUri);
-                    foreach (Cookie cookie in cookies)
-                    {
-                        cookie.Expired = true;
-                    }
+                    ApiClient.ClearCookies();
                     hasCookies = false;
                 }
             }

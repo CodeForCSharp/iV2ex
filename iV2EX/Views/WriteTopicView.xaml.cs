@@ -185,7 +185,19 @@ namespace iV2EX.Views
                     { "title", title },
                     { "syntax", _syntax }
                 };
-                await ApiClient.NewTopic(url, new FormUrlEncodedContent(param), _selectedNode.Name);
+                var response = await ApiClient.NewTopic(url, new FormUrlEncodedContent(param), _selectedNode.Name);
+                var responseDoc = new HtmlParser().ParseDocument(response);
+                var problem = responseDoc.QuerySelector("div.problem")?.TextContent?.Trim();
+                if (!string.IsNullOrEmpty(problem))
+                {
+                    Toast.ShowTips(problem);
+                    return;
+                }
+                if (responseDoc.QuerySelector("form[action='/signin']") != null)
+                {
+                    Toast.ShowTips("登录已失效，请重新登录");
+                    return;
+                }
                 Toast.ShowTips("发表成功");
                 PageStack.Back();
             }
