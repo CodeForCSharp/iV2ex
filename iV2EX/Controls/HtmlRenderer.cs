@@ -620,8 +620,16 @@ namespace iV2EX.Controls
                 s.Handled = true;
                 PageStack.Next("Right", "Right", typeof(ImageViewerPage), source);
             };
-            var cts = new CancellationTokenSource();
-            var token = cts.Token;
+            CancellationTokenSource cts = null;
+            bitmap.Loaded += (_, _) =>
+            {
+                if (bitmap.Source != null) return;
+                var nextCts = new CancellationTokenSource();
+                var prev = Interlocked.Exchange(ref cts, nextCts);
+                prev?.Cancel();
+                prev?.Dispose();
+                _ = LoadInlineImageAsync(bitmap, source, nextCts.Token);
+            };
             bitmap.Unloaded += (_, _) =>
             {
                 var currentCts = Interlocked.Exchange(ref cts, null);
@@ -632,7 +640,6 @@ namespace iV2EX.Controls
                 }
             };
             current.Inlines.Add(new InlineUIContainer { Child = viewBox });
-            _ = LoadInlineImageAsync(bitmap, source, token);
         }
 
         private static async Task LoadInlineImageAsync(Image bitmap, string source, CancellationToken token)

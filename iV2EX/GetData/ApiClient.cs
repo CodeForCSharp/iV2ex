@@ -54,12 +54,29 @@ namespace iV2EX.GetData
 
         public static HttpClient Client { get; } = new HttpClient(Handler)
         {
+            DefaultRequestVersion = HttpVersion.Version20,
+            DefaultVersionPolicy = HttpVersionPolicy.RequestVersionOrLower,
             DefaultRequestHeaders =
             {
                 { "Accept-Language", "zh-CN,zh;q=0.9,en;q=0.8" },
                 { "User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36 Edg/131.0.0.0" }
             },
             Timeout = TimeSpan.FromSeconds(30)
+        };
+
+        private static readonly HttpClient ImageClient = new HttpClient(new HttpClientHandler
+        {
+            UseCookies = false,
+            AutomaticDecompression = DecompressionMethods.All
+        })
+        {
+            DefaultRequestVersion = HttpVersion.Version20,
+            DefaultVersionPolicy = HttpVersionPolicy.RequestVersionOrLower,
+            DefaultRequestHeaders =
+            {
+                { "User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36 Edg/131.0.0.0" }
+            },
+            Timeout = TimeSpan.FromSeconds(20)
         };
 
         public static async Task<string> GetCheckInInformation() => await Client.GetStringAsync($"{Host}/mission/daily");
@@ -257,7 +274,7 @@ namespace iV2EX.GetData
             await Client.GetStreamAsync(url, cancellationToken);
 
         public static async Task<byte[]> GetBytesAsync(string url, CancellationToken cancellationToken = default) =>
-            await Client.GetByteArrayAsync(url, cancellationToken);
+            await ImageClient.GetByteArrayAsync(url, cancellationToken);
 
         public static async Task<string> ThankReply(int replyId, string once)
         {

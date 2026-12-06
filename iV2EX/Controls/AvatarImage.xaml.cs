@@ -79,6 +79,9 @@ namespace iV2EX.Controls
         private async Task LoadAvatarAsync(string rawUrl)
         {
             var normalizedUrl = NormalizeUrl(rawUrl);
+            if (normalizedUrl == _currentUrl && AvatarImg.Source != null)
+                return;
+
             _currentUrl = normalizedUrl;
 
             AvatarImg.Source = null;

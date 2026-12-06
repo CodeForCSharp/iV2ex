@@ -28,6 +28,7 @@ namespace iV2EX.Views
         public RepliesAndTopicView()
         {
             InitializeComponent();
+            NavigationCacheMode = NavigationCacheMode.Enabled;
             Replies.LoadingStateChanged += isLoading =>
             {
                 if (isLoading)
@@ -222,15 +223,40 @@ namespace iV2EX.Views
         protected override void OnNavigatedTo(NavigationEventArgs e)
         {
             base.OnNavigatedTo(e);
+            var newId = 0;
+            var newFloor = 0;
             var parameter = e.Parameter;
             if (parameter is int i)
             {
-                _id = i;
+                newId = i;
             }
             else if (parameter is Tuple<int, int> tuple)
             {
-                _id = tuple.Item1;
-                _replyfloor = tuple.Item2;
+                newId = tuple.Item1;
+                newFloor = tuple.Item2;
+            }
+
+            if (newId == _id && Topic.Id == _id && !string.IsNullOrEmpty(Topic.Title))
+            {
+                if (newFloor > 0)
+                {
+                    _replyfloor = newFloor;
+                    TryScrollToTargetFloor();
+                }
+                return;
+            }
+
+            var isSwitchingTopic = _id != 0;
+            _id = newId;
+            _replyfloor = newFloor;
+
+            if (isSwitchingTopic)
+            {
+                Topic = new TopicModel();
+                ReplyText.Text = string.Empty;
+                Replies.Reset();
+                NewsList.ItemsSource = null;
+                NewsList.ItemsSource = Replies;
             }
         }
 

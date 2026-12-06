@@ -26,8 +26,15 @@ namespace iV2EX.Util
             if (bytes == null || bytes.Length == 0) return null;
             var memStream = new InMemoryRandomAccessStream();
             await memStream.WriteAsync(bytes.AsBuffer());
-            return await LoadFromStream(memStream, decodePixelWidth);
+            return IsWebp(bytes)
+                ? await LoadWebp(memStream)
+                : await LoadBitmapImage(memStream, decodePixelWidth);
         }
+
+        private static bool IsWebp(byte[] h) =>
+            h.Length >= 12
+            && h[0] == 'R' && h[1] == 'I' && h[2] == 'F' && h[3] == 'F'
+            && h[8] == 'W' && h[9] == 'E' && h[10] == 'B' && h[11] == 'P';
 
         private static async Task<ImageSource> LoadFromStream(InMemoryRandomAccessStream memStream, int decodePixelWidth = 0)
         {

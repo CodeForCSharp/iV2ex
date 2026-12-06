@@ -13,6 +13,7 @@ namespace iV2EX.Util
     public class IncrementalLoadingCollection<T> : ObservableCollection<T>, ISupportIncrementalLoading
     {
         private bool _busy;
+        private int _generation;
         public int MaxPage { get; set; }
         public int CurrentPage { get; private set; } = 1;
         public Func<int, Task<PagesBaseModel<T>>> LoadDataTask { get; set; }
@@ -32,9 +33,13 @@ namespace iV2EX.Util
 
         public async Task<LoadMoreItemsResult> LoadMoreItemsAsync(CancellationToken c, uint count)
         {
+            var generation = _generation;
             try
             {
                 var model = await LoadDataTask(Count);
+                if (generation != _generation)
+                    return new LoadMoreItemsResult { Count = 0 };
+
                 var items = model.Entity?.ToList() ?? new System.Collections.Generic.List<T>();
                 MaxPage = model.Pages;
                 foreach (var item in items) Add(item);
@@ -44,15 +49,32 @@ namespace iV2EX.Util
             }
             catch (Exception ex)
             {
+                if (generation != _generation)
+                    return new LoadMoreItemsResult { Count = 0 };
+
                 HasMoreItems = false;
                 LoadFailed?.Invoke(ex);
                 return new LoadMoreItemsResult {Count = 0};
             }
             finally
             {
-                _busy = false;
-                LoadingStateChanged?.Invoke(false);
+                if (generation == _generation)
+                {
+                    _busy = false;
+                    LoadingStateChanged?.Invoke(false);
+                }
             }
+        }
+
+        public void Reset()
+        {
+            _generation++;
+            _busy = false;
+            CurrentPage = 1;
+            MaxPage = 0;
+            HasMoreItems = true;
+            Clear();
+            LoadingStateChanged?.Invoke(false);
         }
 
         public void Retry()
