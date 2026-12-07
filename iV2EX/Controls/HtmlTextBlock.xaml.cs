@@ -1,5 +1,4 @@
-﻿using System.Collections.Generic;
-using Microsoft.UI.Xaml;
+﻿using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 
 namespace iV2EX.Controls
@@ -26,7 +25,6 @@ namespace iV2EX.Controls
                         {
                             var version = ++element._renderVersion;
                             element.RichText.Blocks.Clear();
-                            element.RichText.TextWrapping = TextWrapping.Wrap;
                             var paragraphs = await HtmlRenderer.Render(e.NewValue as string ?? "");
                             if (version != element._renderVersion) return;
                             element.RichText.Blocks.Clear();

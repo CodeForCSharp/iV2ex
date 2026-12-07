@@ -238,11 +238,6 @@ namespace iV2EX.Controls
                     break;
 
                 case "SUP":
-                    state.PushInlineAction(i => i.FontSize -= 4);
-                    RenderChildren(node, ref current, paragraphs, state);
-                    state.Pop();
-                    break;
-
                 case "SUB":
                     state.PushInlineAction(i => i.FontSize -= 4);
                     RenderChildren(node, ref current, paragraphs, state);
@@ -260,7 +255,8 @@ namespace iV2EX.Controls
                         state.PushHyperlink(link);
                         RenderChildren(node, ref current, paragraphs, state);
                         state.PopHyperlink();
-                        current.Inlines.Add(link);
+                        if (link.Inlines.Count > 0)
+                            current.Inlines.Add(link);
                     }
                     else
                     {
@@ -402,22 +398,6 @@ namespace iV2EX.Controls
         {
             switch (name.ToUpperInvariant())
             {
-                case "P":
-                case "DIV":
-                case "H1":
-                case "H2":
-                case "H3":
-                case "H4":
-                case "H5":
-                case "H6":
-                case "BLOCKQUOTE":
-                case "PRE":
-                case "UL":
-                case "OL":
-                case "LI":
-                case "HR":
-                case "VIDEO":
-                case "TABLE":
                 case "TR":
                 case "TD":
                 case "TH":
@@ -455,8 +435,7 @@ namespace iV2EX.Controls
             {
                 var hrefUri = new Uri(href);
 
-                var v2exHosts = new[] { "www.v2ex.com", "v2ex.com" };
-                if (Array.Exists(v2exHosts, h => hrefUri.Host == h))
+                if (hrefUri.Host is "www.v2ex.com" or "v2ex.com")
                 {
                     var segments = hrefUri.Segments;
                     if (segments.Length >= 3)
@@ -541,12 +520,9 @@ namespace iV2EX.Controls
                     var isHeader = cell.NodeName.Equals("TH", StringComparison.OrdinalIgnoreCase);
 
                     var cellPara = new Paragraph();
-                    var cellState = new RenderState();
+                    var cellState = new RenderState { SuppressBlockFlush = true };
                     if (isHeader) cellState.PushBold();
-                    var savedSuppress = cellState.SuppressBlockFlush;
-                    cellState.SuppressBlockFlush = true;
                     RenderChildren(cell, ref cellPara, new List<Paragraph>(), cellState);
-                    cellState.SuppressBlockFlush = savedSuppress;
                     if (isHeader) cellState.Pop();
 
                     if (cellPara.Inlines.Count > 0)
@@ -615,56 +591,121 @@ namespace iV2EX.Controls
                 Child = bitmap,
                 StretchDirection = StretchDirection.DownOnly
             };
+            var loadingRing = new ProgressRing { Width = 16, Height = 16 };
+            var loadingPanel = new StackPanel
+            {
+                Orientation = Orientation.Horizontal,
+                Spacing = 8,
+                Padding = new Microsoft.UI.Xaml.Thickness(10, 6, 10, 6),
+                Background = GetThemeBrush("CardBackgroundFillColorDefaultBrush", Windows.UI.Color.FromArgb(0x18, 0x80, 0x80, 0x80)),
+                CornerRadius = new Microsoft.UI.Xaml.CornerRadius(6),
+                Children =
+                {
+                    loadingRing,
+                    new TextBlock
+                    {
+                        Text = "图片加载中...",
+                        FontSize = 12,
+                        VerticalAlignment = Microsoft.UI.Xaml.VerticalAlignment.Center,
+                        Foreground = GetThemeBrush("TextFillColorSecondaryBrush", Windows.UI.Color.FromArgb(0xFF, 0x80, 0x80, 0x80))
+                    }
+                }
+            };
+            var retryButton = new Button
+            {
+                Content = "图片加载失败，点击重试",
+                FontSize = 12,
+                Padding = new Microsoft.UI.Xaml.Thickness(10, 6, 10, 6)
+            };
+            var container = new Grid
+            {
+                Margin = new Microsoft.UI.Xaml.Thickness(0, 4, 0, 4),
+                Children = { loadingPanel, retryButton, viewBox }
+            };
+
+            void InvalidateLayout()
+            {
+                bitmap.InvalidateMeasure();
+                viewBox.InvalidateMeasure();
+                container.InvalidateMeasure();
+                if (VisualTreeHelper.GetParent(container) is Microsoft.UI.Xaml.UIElement parent)
+                    parent.InvalidateMeasure();
+            }
+
+            void SetVisualState(bool isLoading, bool isError)
+            {
+                loadingRing.IsActive = isLoading;
+                loadingPanel.Visibility = isLoading ? Microsoft.UI.Xaml.Visibility.Visible : Microsoft.UI.Xaml.Visibility.Collapsed;
+                retryButton.Visibility = isError ? Microsoft.UI.Xaml.Visibility.Visible : Microsoft.UI.Xaml.Visibility.Collapsed;
+                viewBox.Visibility = !isLoading && !isError ? Microsoft.UI.Xaml.Visibility.Visible : Microsoft.UI.Xaml.Visibility.Collapsed;
+                InvalidateLayout();
+            }
+
             bitmap.Tapped += (_, s) =>
             {
                 s.Handled = true;
                 PageStack.Next("Right", "Right", typeof(ImageViewerPage), source);
             };
-            bitmap.ImageOpened += (_, _) => InvalidateImageLayout(bitmap, viewBox);
-            CancellationTokenSource cts = null;
-            bitmap.Loaded += (_, _) =>
+            bitmap.ImageOpened += (_, _) => InvalidateLayout();
+
+            var loading = 0;
+
+            async Task LoadAsync()
             {
-                if (bitmap.Source != null) return;
-                var nextCts = new CancellationTokenSource();
-                var prev = Interlocked.Exchange(ref cts, nextCts);
-                prev?.Cancel();
-                prev?.Dispose();
-                _ = LoadInlineImageAsync(bitmap, viewBox, source, nextCts.Token);
-            };
-            bitmap.Unloaded += (_, _) =>
-            {
-                var currentCts = Interlocked.Exchange(ref cts, null);
-                if (currentCts != null)
+                if (bitmap.Source != null || Interlocked.CompareExchange(ref loading, 1, 0) != 0)
+                    return;
+
+                SetVisualState(isLoading: true, isError: false);
+                try
                 {
-                    currentCts.Cancel();
-                    currentCts.Dispose();
+                    var bytes = await ImageBytesCache.GetOrDownloadAsync(source);
+                    if (bytes == null)
+                    {
+                        SetVisualState(isLoading: false, isError: true);
+                        return;
+                    }
+
+                    ImageSource imgSource;
+                    try
+                    {
+                        imgSource = await GetBitmapFromUrl.GetBitmapFromBytes(bytes);
+                    }
+                    catch
+                    {
+                        ImageBytesCache.Remove(source);
+                        imgSource = null;
+                    }
+
+                    if (imgSource == null)
+                    {
+                        SetVisualState(isLoading: false, isError: true);
+                        return;
+                    }
+
+                    bitmap.Source = imgSource;
+                    SetVisualState(isLoading: false, isError: false);
                 }
+                catch
+                {
+                    SetVisualState(isLoading: false, isError: true);
+                }
+                finally
+                {
+                    Interlocked.Exchange(ref loading, 0);
+                }
+            }
+
+            retryButton.Click += (_, _) =>
+            {
+                ImageBytesCache.Remove(source);
+                _ = LoadAsync();
             };
-            current.Inlines.Add(new InlineUIContainer { Child = viewBox });
-        }
 
-        private static async Task LoadInlineImageAsync(Image bitmap, Viewbox viewBox, string source, CancellationToken token)
-        {
-            try
-            {
-                var bytes = await ImageBytesCache.GetOrDownloadAsync(source, token);
-                if (token.IsCancellationRequested || bytes == null) return;
-                var imgSource = await GetBitmapFromUrl.GetBitmapFromBytes(bytes);
-                if (token.IsCancellationRequested || imgSource == null) return;
-                bitmap.Source = imgSource;
-                InvalidateImageLayout(bitmap, viewBox);
-            }
-            catch
-            {
-            }
-        }
-
-        private static void InvalidateImageLayout(Image bitmap, Viewbox viewBox)
-        {
-            bitmap.InvalidateMeasure();
-            viewBox.InvalidateMeasure();
-            if (VisualTreeHelper.GetParent(viewBox) is Microsoft.UI.Xaml.UIElement parent)
-                parent.InvalidateMeasure();
+            // Do not cancel on Unloaded: RichTextBlock reflows can temporarily detach/re-attach
+            // InlineUIContainer children while sibling images finish loading, which would abort
+            // in-flight loads and leave them stuck on the loading placeholder.
+            current.Inlines.Add(new InlineUIContainer { Child = container });
+            _ = LoadAsync();
         }
 
         private static void RenderVideo(INode videoNode, List<Paragraph> paragraphs)

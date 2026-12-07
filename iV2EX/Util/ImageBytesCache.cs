@@ -96,6 +96,31 @@ namespace iV2EX.Util
             }
         }
 
+        public static void Remove(string url)
+        {
+            if (string.IsNullOrEmpty(url)) return;
+
+            lock (CacheLock)
+            {
+                if (Map.TryGetValue(url, out var existing))
+                {
+                    _totalMemoryBytes -= existing.Value.Value.Length;
+                    Lru.Remove(existing);
+                    Map.Remove(url);
+                }
+            }
+
+            try
+            {
+                var path = GetDiskPath(url);
+                if (File.Exists(path))
+                    File.Delete(path);
+            }
+            catch
+            {
+            }
+        }
+
         public static async Task<byte[]> GetOrDownloadAsync(string url, CancellationToken cancellationToken = default)
         {
             if (string.IsNullOrEmpty(url)) return null;
@@ -121,8 +146,11 @@ namespace iV2EX.Util
                         return diskBytes;
                     }
 
-                    // L3: network
-                    var netBytes = await ApiClient.GetBytesAsync(targetUrl);
+                    // L3: network (with automatic retry for transient errors)
+                    var netBytes = await AsyncHelper.RetryAsync(
+                        () => ApiClient.GetBytesAsync(targetUrl),
+                        maxRetries: 3,
+                        initialDelay: TimeSpan.FromMilliseconds(400));
                     if (netBytes is { Length: > 0 })
                     {
                         Put(targetUrl, netBytes);

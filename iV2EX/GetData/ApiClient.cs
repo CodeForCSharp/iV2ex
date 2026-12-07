@@ -74,6 +74,7 @@ namespace iV2EX.GetData
             DefaultVersionPolicy = HttpVersionPolicy.RequestVersionOrLower,
             DefaultRequestHeaders =
             {
+                { "Accept", "image/avif,image/webp,image/apng,image/*,*/*;q=0.8" },
                 { "User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36 Edg/131.0.0.0" }
             },
             Timeout = TimeSpan.FromSeconds(20)
@@ -273,8 +274,18 @@ namespace iV2EX.GetData
         public static async Task<Stream> GetStream(string url, CancellationToken cancellationToken = default) =>
             await Client.GetStreamAsync(url, cancellationToken);
 
-        public static async Task<byte[]> GetBytesAsync(string url, CancellationToken cancellationToken = default) =>
-            await ImageClient.GetByteArrayAsync(url, cancellationToken);
+        public static async Task<byte[]> GetBytesAsync(string url, CancellationToken cancellationToken = default)
+        {
+            using var response = await ImageClient.GetAsync(url, HttpCompletionOption.ResponseContentRead, cancellationToken);
+            response.EnsureSuccessStatusCode();
+            var mediaType = response.Content.Headers.ContentType?.MediaType;
+            if (!string.IsNullOrEmpty(mediaType) &&
+                mediaType.StartsWith("text/", StringComparison.OrdinalIgnoreCase))
+            {
+                throw new HttpRequestException($"Unexpected content type '{mediaType}' for image '{url}'.");
+            }
+            return await response.Content.ReadAsByteArrayAsync(cancellationToken);
+        }
 
         public static async Task<string> ThankReply(int replyId, string once)
         {

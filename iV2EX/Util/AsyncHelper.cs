@@ -22,7 +22,7 @@ namespace iV2EX.Util
                 {
                     return await factory();
                 }
-                catch (OperationCanceledException)
+                catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
                 {
                     throw;
                 }
