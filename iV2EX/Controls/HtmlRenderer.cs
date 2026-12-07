@@ -620,6 +620,7 @@ namespace iV2EX.Controls
                 s.Handled = true;
                 PageStack.Next("Right", "Right", typeof(ImageViewerPage), source);
             };
+            bitmap.ImageOpened += (_, _) => InvalidateImageLayout(bitmap, viewBox);
             CancellationTokenSource cts = null;
             bitmap.Loaded += (_, _) =>
             {
@@ -628,7 +629,7 @@ namespace iV2EX.Controls
                 var prev = Interlocked.Exchange(ref cts, nextCts);
                 prev?.Cancel();
                 prev?.Dispose();
-                _ = LoadInlineImageAsync(bitmap, source, nextCts.Token);
+                _ = LoadInlineImageAsync(bitmap, viewBox, source, nextCts.Token);
             };
             bitmap.Unloaded += (_, _) =>
             {
@@ -642,7 +643,7 @@ namespace iV2EX.Controls
             current.Inlines.Add(new InlineUIContainer { Child = viewBox });
         }
 
-        private static async Task LoadInlineImageAsync(Image bitmap, string source, CancellationToken token)
+        private static async Task LoadInlineImageAsync(Image bitmap, Viewbox viewBox, string source, CancellationToken token)
         {
             try
             {
@@ -651,10 +652,19 @@ namespace iV2EX.Controls
                 var imgSource = await GetBitmapFromUrl.GetBitmapFromBytes(bytes);
                 if (token.IsCancellationRequested || imgSource == null) return;
                 bitmap.Source = imgSource;
+                InvalidateImageLayout(bitmap, viewBox);
             }
             catch
             {
             }
+        }
+
+        private static void InvalidateImageLayout(Image bitmap, Viewbox viewBox)
+        {
+            bitmap.InvalidateMeasure();
+            viewBox.InvalidateMeasure();
+            if (VisualTreeHelper.GetParent(viewBox) is Microsoft.UI.Xaml.UIElement parent)
+                parent.InvalidateMeasure();
         }
 
         private static void RenderVideo(INode videoNode, List<Paragraph> paragraphs)
