@@ -623,22 +623,12 @@ namespace iV2EX.Controls
                 Children = { loadingPanel, retryButton, viewBox }
             };
 
-            void InvalidateLayout()
-            {
-                bitmap.InvalidateMeasure();
-                viewBox.InvalidateMeasure();
-                container.InvalidateMeasure();
-                if (VisualTreeHelper.GetParent(container) is Microsoft.UI.Xaml.UIElement parent)
-                    parent.InvalidateMeasure();
-            }
-
             void SetVisualState(bool isLoading, bool isError)
             {
                 loadingRing.IsActive = isLoading;
                 loadingPanel.Visibility = isLoading ? Microsoft.UI.Xaml.Visibility.Visible : Microsoft.UI.Xaml.Visibility.Collapsed;
                 retryButton.Visibility = isError ? Microsoft.UI.Xaml.Visibility.Visible : Microsoft.UI.Xaml.Visibility.Collapsed;
                 viewBox.Visibility = !isLoading && !isError ? Microsoft.UI.Xaml.Visibility.Visible : Microsoft.UI.Xaml.Visibility.Collapsed;
-                InvalidateLayout();
             }
 
             bitmap.Tapped += (_, s) =>
@@ -646,7 +636,6 @@ namespace iV2EX.Controls
                 s.Handled = true;
                 PageStack.Next("Right", "Right", typeof(ImageViewerPage), source);
             };
-            bitmap.ImageOpened += (_, _) => InvalidateLayout();
 
             var loading = 0;
 
