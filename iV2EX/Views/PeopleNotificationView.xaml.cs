@@ -41,7 +41,7 @@ namespace iV2EX.Views
             };
             NotificationList.ItemClick += (s, e) =>
             {
-                if (e.ClickedItem is NotificationModel item)
+                if (e.ClickedItem is NotificationModel item && item.Topic is { Id: > 0 })
                     PageStack.Next("Right", "Right", typeof(RepliesAndTopicView), new Tuple<int, int>(item.Topic.Id, item.ReplyFloor));
             };
             NotifyData.LoadDataTask = async count =>
@@ -57,13 +57,18 @@ namespace iV2EX.Views
                             {
                                 var topicLink = node.QuerySelector("a.topic-link");
                                 var topicHref = topicLink?.GetAttribute("href") ?? "";
-                                var linkPieces = topicHref.Split(new[] { '/', '#' }, StringSplitOptions.RemoveEmptyEntries);
-                                var topicId = linkPieces.Length > 1 && int.TryParse(linkPieces[1], out var parsedId)
+                                var hashIdx = topicHref.IndexOf('#');
+                                var pathPart = hashIdx >= 0 ? topicHref.Substring(0, hashIdx) : topicHref;
+                                var fragmentPart = hashIdx >= 0 ? topicHref.Substring(hashIdx + 1) : "";
+                                var queryIdx = pathPart.IndexOf('?');
+                                if (queryIdx >= 0) pathPart = pathPart.Substring(0, queryIdx);
+                                var pathPieces = pathPart.Split('/', StringSplitOptions.RemoveEmptyEntries);
+                                var topicId = pathPieces.Length > 1 && int.TryParse(pathPieces[1], out var parsedId)
                                     ? parsedId
                                     : 0;
                                 var replyFloor = 0;
-                                if (linkPieces.Length > 2)
-                                    int.TryParse(linkPieces[2].Replace("reply", ""), out replyFloor);
+                                if (fragmentPart.StartsWith("reply", StringComparison.OrdinalIgnoreCase))
+                                    int.TryParse(fragmentPart.AsSpan(5), out replyFloor);
                                 var avatar = node.QuerySelector("img.avatar");
                                 return new NotificationModel
                                 {

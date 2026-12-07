@@ -25,7 +25,8 @@ namespace iV2EX.Util
 
         public IAsyncOperation<LoadMoreItemsResult> LoadMoreItemsAsync(uint count)
         {
-            if (_busy) throw new InvalidOperationException("Only one operation in flight at a time");
+            if (_busy)
+                return AsyncInfo.Run(_ => Task.FromResult(new LoadMoreItemsResult { Count = 0 }));
             _busy = true;
             LoadingStateChanged?.Invoke(true);
             return AsyncInfo.Run(c => LoadMoreItemsAsync(c, count));

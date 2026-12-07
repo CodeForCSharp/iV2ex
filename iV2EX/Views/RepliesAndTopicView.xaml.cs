@@ -248,21 +248,26 @@ namespace iV2EX.Views
 
             var isSwitchingTopic = _id != 0;
             _id = newId;
-            _replyfloor = newFloor;
 
             if (isSwitchingTopic)
             {
+                _replyfloor = 0;
                 Topic = new TopicModel();
                 ReplyText.Text = string.Empty;
                 Replies.Reset();
+                _replyfloor = newFloor;
                 NewsList.ItemsSource = null;
                 NewsList.ItemsSource = Replies;
+            }
+            else
+            {
+                _replyfloor = newFloor;
             }
         }
 
         private void TryScrollToTargetFloor()
         {
-            if (_replyfloor <= 0) return;
+            if (_replyfloor <= 0 || Replies.IsBusy) return;
 
             var targetFloor = $"#{_replyfloor}";
             var target = Replies.FirstOrDefault(r => r.Floor == targetFloor);
@@ -270,14 +275,24 @@ namespace iV2EX.Views
             {
                 _replyfloor = 0;
                 DispatcherQueue.TryEnqueue(() =>
-                    NewsList.ScrollIntoView(target, ScrollIntoViewAlignment.Leading));
+                {
+                    if (Replies.Contains(target))
+                        NewsList.ScrollIntoView(target, ScrollIntoViewAlignment.Leading);
+                });
                 return;
             }
+
+            // Wait for the initial page to finish loading before auto-paging toward a target floor.
+            if (Replies.CurrentPage <= 1) return;
 
             var targetPage = (_replyfloor - 1) / 100 + 1;
             if (Replies.HasMoreItems && Replies.CurrentPage <= targetPage)
             {
-                DispatcherQueue.TryEnqueue(() => _ = Replies.LoadMoreItemsAsync(100));
+                DispatcherQueue.TryEnqueue(() =>
+                {
+                    if (!Replies.IsBusy && Replies.HasMoreItems && Replies.CurrentPage <= targetPage)
+                        _ = Replies.LoadMoreItemsAsync(100);
+                });
             }
             else
             {
