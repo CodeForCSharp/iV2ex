@@ -38,15 +38,9 @@ namespace iV2EX.Controls
         private const double MinFontSize = 8;
 
         private static readonly HtmlParser Parser = new();
-        private static readonly FontFamily MonospaceFont = new("Consolas");
-
-        private static readonly SolidColorBrush FallbackHyperlinkBrush = new(Colors.RoyalBlue);
-        private static readonly SolidColorBrush FallbackQuoteBorderBrush = new(Windows.UI.Color.FromArgb(255, 160, 160, 160));
-        private static readonly SolidColorBrush FallbackQuoteBgBrush = new(Windows.UI.Color.FromArgb(28, 128, 128, 128));
-        private static readonly SolidColorBrush FallbackCodeBgBrush = new(Windows.UI.Color.FromArgb(40, 128, 128, 128));
-        private static readonly SolidColorBrush FallbackDividerBrush = new(Windows.UI.Color.FromArgb(0x60, 0x80, 0x80, 0x80));
-        private static readonly SolidColorBrush FallbackCardBgBrush = new(Windows.UI.Color.FromArgb(0x18, 0x80, 0x80, 0x80));
-        private static readonly SolidColorBrush FallbackSecondaryTextBrush = new(Windows.UI.Color.FromArgb(0xFF, 0x80, 0x80, 0x80));
+        private static readonly Dictionary<string, SolidColorBrush> FallbackBrushes = new(StringComparer.Ordinal);
+        private static FontFamily _monospaceFont;
+        private static FontFamily MonospaceFont => _monospaceFont ??= new FontFamily("Consolas");
 
         public static ValueTask<HtmlRenderResult> RenderAsync(
             string html,
@@ -457,7 +451,7 @@ namespace iV2EX.Controls
 
             var codeBlock = CreateRichTextBlock(builder.Context.IsTextSelectionEnabled);
             codeBlock.FontFamily = MonospaceFont;
-            codeBlock.TextWrapping = TextWrapping.NoWrap;
+            codeBlock.Padding = new Thickness(12, 10, 44, 10);
 
             var para = new Paragraph();
             var lines = rawText.Split('\n');
@@ -470,16 +464,6 @@ namespace iV2EX.Controls
             }
             codeBlock.Blocks.Add(para);
             builder.Context.Result.TextBlocks.Add(codeBlock);
-
-            var scrollViewer = new ScrollViewer
-            {
-                Content = codeBlock,
-                HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
-                VerticalScrollBarVisibility = ScrollBarVisibility.Disabled,
-                HorizontalScrollMode = ScrollMode.Auto,
-                VerticalScrollMode = ScrollMode.Disabled,
-                Padding = new Thickness(12, 10, 44, 10)
-            };
 
             var copyIcon = new FontIcon { Glyph = "\uE8C8", FontSize = 12 };
             var copyButton = new Button
@@ -517,7 +501,7 @@ namespace iV2EX.Controls
 
             var container = new Grid
             {
-                Children = { scrollViewer, copyButton }
+                Children = { codeBlock, copyButton }
             };
 
             builder.AddBlockElement(new Border
@@ -714,6 +698,7 @@ namespace iV2EX.Controls
             var palette = builder.Context.Palette;
             var grid = new Grid
             {
+                Margin = new Thickness(0, 6, 0, 6),
                 BorderBrush = palette.DividerBrush,
                 BorderThickness = new Thickness(1, 1, 0, 0),
                 HorizontalAlignment = HorizontalAlignment.Stretch
@@ -775,17 +760,7 @@ namespace iV2EX.Controls
                 grid.Children.Add(border);
             }
 
-            var scrollViewer = new ScrollViewer
-            {
-                Content = grid,
-                HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
-                VerticalScrollBarVisibility = ScrollBarVisibility.Disabled,
-                HorizontalScrollMode = ScrollMode.Auto,
-                VerticalScrollMode = ScrollMode.Disabled,
-                Margin = new Thickness(0, 6, 0, 6)
-            };
-
-            builder.AddBlockElement(scrollViewer);
+            builder.AddBlockElement(grid);
         }
 
         private static int ParseSpan(string value, int max)
@@ -1087,10 +1062,15 @@ namespace iV2EX.Controls
             IsTextSelectionEnabled = isTextSelectionEnabled
         };
 
-        private static Brush GetThemeBrush(string key, SolidColorBrush fallback)
+        private static Brush GetThemeBrush(string key, Windows.UI.Color fallbackColor)
         {
             if (Application.Current?.Resources.TryGetValue(key, out var value) == true && value is Brush brush)
                 return brush;
+            if (!FallbackBrushes.TryGetValue(key, out var fallback))
+            {
+                fallback = new SolidColorBrush(fallbackColor);
+                FallbackBrushes[key] = fallback;
+            }
             return fallback;
         }
 
@@ -1106,13 +1086,13 @@ namespace iV2EX.Controls
 
             public static ThemePalette Resolve() => new()
             {
-                HyperlinkBrush = GetThemeBrush("AppHyperlinkBrush", FallbackHyperlinkBrush),
-                QuoteBorderBrush = GetThemeBrush("AppQuoteBorderBrush", FallbackQuoteBorderBrush),
-                QuoteBackgroundBrush = GetThemeBrush("AppQuoteBackgroundBrush", FallbackQuoteBgBrush),
-                CodeBackgroundBrush = GetThemeBrush("AppCodeBackgroundBrush", FallbackCodeBgBrush),
-                DividerBrush = GetThemeBrush("DividerStrokeColorDefaultBrush", FallbackDividerBrush),
-                CardBackgroundBrush = GetThemeBrush("CardBackgroundFillColorDefaultBrush", FallbackCardBgBrush),
-                SecondaryTextBrush = GetThemeBrush("TextFillColorSecondaryBrush", FallbackSecondaryTextBrush)
+                HyperlinkBrush = GetThemeBrush("AppHyperlinkBrush", Colors.RoyalBlue),
+                QuoteBorderBrush = GetThemeBrush("AppQuoteBorderBrush", Windows.UI.Color.FromArgb(255, 160, 160, 160)),
+                QuoteBackgroundBrush = GetThemeBrush("AppQuoteBackgroundBrush", Windows.UI.Color.FromArgb(28, 128, 128, 128)),
+                CodeBackgroundBrush = GetThemeBrush("AppCodeBackgroundBrush", Windows.UI.Color.FromArgb(40, 128, 128, 128)),
+                DividerBrush = GetThemeBrush("DividerStrokeColorDefaultBrush", Windows.UI.Color.FromArgb(0x60, 0x80, 0x80, 0x80)),
+                CardBackgroundBrush = GetThemeBrush("CardBackgroundFillColorDefaultBrush", Windows.UI.Color.FromArgb(0x18, 0x80, 0x80, 0x80)),
+                SecondaryTextBrush = GetThemeBrush("TextFillColorSecondaryBrush", Windows.UI.Color.FromArgb(0xFF, 0x80, 0x80, 0x80))
             };
         }
 
